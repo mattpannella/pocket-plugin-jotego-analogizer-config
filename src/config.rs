@@ -1,5 +1,7 @@
 // The crtcfg.bin word for Jotego cores, 4 bytes big-endian. Ported from pupdate's
 // JotegoAnalogizerSettingsService: each wizard letter sets a fixed combination of flag bits.
+// SNAC letters h-j (PCE 2 buttons, DB15 Fast, SNES swap) come from RndMnkIII's
+// AnalogizerToolbox (src/fpga/core/cfgtool/jt_pkg.sv); the SNAC field is a 5-bit code.
 //
 //   bit 31..20  CRT flags   a b c k l u d i j h g f
 //   bit 19..17  (unused)    u u u
@@ -48,10 +50,19 @@ pub const SNAC: &[(char, &str, u32)] = &[
     ('b', "DB15 Normal", SB),
     ('c', "NES", SC),
     ('d', "SNES", SC | SB),
-    ('e', "PCE 2BTN/6BTN", SE | SB),
+    ('e', "PCE 6BTN", SE | SB),
     ('f', "PCE Multitap", SE | SC),
-    ('g', "PSX Digital Normal", SA),
+    ('g', "PSX (PlayStation)", SA),
+    ('h', "PCE 2BTN", SE),
+    ('i', "DB15 Fast", SF | SB),
+    ('j', "SNES swap A,B <> X,Y", SF | SC | SB),
 ];
+
+// The four PlayStation codes (0x10-0x13: digital/analog variants) read the same buttons
+// in jtframe, which ignores the sticks; decode them all as PSX, like the Toolbox does.
+fn canon_snac(bits: u32) -> u32 {
+    if (SA..=SA | SC | SB).contains(&bits) { SA } else { bits }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -75,7 +86,7 @@ pub fn to_bytes(c: &Config) -> Option<[u8; 4]> {
 pub fn from_bytes(bytes: &[u8]) -> Option<Config> {
     let word = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?);
     let crt = CRT.iter().find(|(_, _, f)| *f == word & CRT_MASK)?.0;
-    let snac = SNAC.iter().find(|(_, _, f)| *f == word & SNAC_MASK)?.0;
+    let snac = SNAC.iter().find(|(_, _, f)| *f == canon_snac(word & SNAC_MASK))?.0;
     (word & !(CRT_MASK | SNAC_MASK) == 0).then_some(Config { crt, snac })
 }
 
@@ -103,12 +114,32 @@ mod tests {
     #[test]
     fn every_letter_pair_matches_pupdate() {
         let g = golden();
-        assert_eq!(g.vectors.len(), CRT.len() * SNAC.len());
+        // pupdate only knew SNAC letters a-g
+        assert_eq!(g.vectors.len(), CRT.len() * 7);
         for v in g.vectors {
             let c = Config { crt: v.crt.chars().next().unwrap(), snac: v.snac.chars().next().unwrap() };
             let hex: Vec<String> = to_bytes(&c).unwrap().iter().map(|b| format!("{b:02x}")).collect();
             assert_eq!(hex.join(" "), v.bytes, "{c:?}");
             assert_eq!(from_bytes(&to_bytes(&c).unwrap()), Some(c), "decode must invert encode for {c:?}");
+        }
+    }
+
+    #[test]
+    fn toolbox_snac_codes() {
+        // (letter, 5-bit code from AnalogizerToolbox jt_pkg.sv jt_code_of)
+        for (snac, code) in [('a', 0x00), ('b', 0x01), ('c', 0x02), ('d', 0x03), ('h', 0x04),
+                             ('e', 0x05), ('f', 0x06), ('i', 0x09), ('j', 0x0B), ('g', 0x10)] {
+            let c = Config { crt: 'a', snac };
+            assert_eq!((pack(&c).unwrap() & SNAC_MASK) >> 12, code, "{c:?}");
+            assert_eq!(from_bytes(&to_bytes(&c).unwrap()), Some(c));
+        }
+    }
+
+    #[test]
+    fn psx_variants_decode_as_psx() {
+        for code in 0x10..=0x13u32 {
+            let word = (A | D | (code << 12)).to_be_bytes();
+            assert_eq!(from_bytes(&word), Some(Config { crt: 'a', snac: 'g' }), "{code:#x}");
         }
     }
 

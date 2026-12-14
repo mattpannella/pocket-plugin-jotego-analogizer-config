@@ -6,7 +6,8 @@ It asks two questions and writes `Assets/jtpatreon/common/crtcfg.bin` on the SD 
 
 1. Analog video output (RGBS, RGsB, YPbPr, Y/C NTSC, Y/C PAL, scandoubler with 0/25/50/75%
    scanlines, or disabled)
-2. SNAC controller (none, DB15, NES, SNES, PCE 2/6 button, PCE multitap, PSX digital)
+2. SNAC controller (none, DB15, NES, SNES, PCE 2 button, PCE 6 button, PCE multitap, DB15 Fast,
+   SNES with A,B <> X,Y swapped, PlayStation)
 
 Re-run to change the settings: the values currently in `crtcfg.bin` are marked
 `(current)`. Cancelling at either prompt leaves the file untouched.
@@ -22,7 +23,10 @@ scripts/build.sh               # target/wasm32-wasip1/release/plugin.wasm
 
 `cargo test` checks the encoder against `tests/golden.json`, which was generated
 from pupdate's original C# encoder (pupdate 5.8, `JotegoAnalogizerSettingsService`): the bytes
-for every one of the 70 video/controller letter pairs.
+for every one of its 70 video/controller letter pairs. SNAC letters h-j (PCE 2 button, DB15 Fast,
+SNES swap) were added later from RndMnkIII's
+[AnalogizerToolbox](https://github.com/RndMnkIII/AnalogizerToolbox) and are checked against its
+controller codes.
 
 `tools/run_plugin.py` (needs `pip install extism`) runs the built plugin headless against any
 folder standing in for the SD card (created if missing), answering each prompt in order:
